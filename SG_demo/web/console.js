@@ -33,10 +33,40 @@ const tick=()=>document.querySelector('time').textContent=new Date().toLocaleTim
 tick();
 setInterval(tick,1000);
 
+const experiments = {
+  SG_qs: ['开环','蒸汽流量阶跃',99,'蒸汽流量由 250 升至 255.2 kg/s，给水流量保持 250 kg/s。'],
+  SG_level: ['开环','给水流量阶跃',99,'给水流量由 250 升至 255.2 kg/s，蒸汽流量保持 250 kg/s。'],
+  SG_tem: ['开环','一次侧温度阶跃',100,'一次侧平均温度由 299.75 升至 301.738 °C，给水和蒸汽流量保持 250 kg/s。'],
+  SG_run_pid_qs: ['PID','蒸汽扰动',0,'蒸汽流量由 435 升至 445 kg/s，串级 PID 调整给水流量，维持初始水位。'],
+  SG_run_pid_level: ['PID','水位设定',0,'水位设定值降低 0.30 m，PID 根据水位偏差调节给水流量。'],
+  SG_run_nmpc_qs: ['NMPC','蒸汽扰动',0,'蒸汽流量由 435 升至 445 kg/s。NMPC 每 5 秒优化给水流量，预测时域为 40 秒。'],
+  SG_run_nmpc_level: ['NMPC','水位设定',0,'水位设定值降低 0.30 m。NMPC 每 5 秒优化给水流量，预测时域为 40 秒。']
+};
+const requested = new URLSearchParams(location.search).get('experiment');
+const profile = Object.hasOwn(experiments,requested) ? requested : 'SG_qs';
+const [family,scenario,offset,description]=experiments[profile];
+const closedLoop=playback && family!=='开环';
+if(playback){
+  const picker=document.createElement('select');
+  picker.id='experiment';
+  picker.setAttribute('aria-label','切换实验');
+  for(const [key,[type,label]] of Object.entries(experiments)){
+    picker.add(new Option(type+' · '+label,key));
+  }
+  picker.value=profile;
+  picker.onchange=()=>{
+    const url=new URL(location.href);
+    url.searchParams.set('experiment',picker.value);
+    location.assign(url);
+  };
+  $('transportSlot').before(picker);
+}
 const [html,svg,data]=await Promise.all([
   fetch('./workbench.html').then(r=>r.text()),fetch('./plant.svg').then(r=>r.text()),
-  playback ? fetch('./sg-run.json').then(r=>r.json()) : []
+  playback ? fetch(profile==='SG_qs'?'./sg-run.json':'./'+profile+'.json').then(r=>r.json()) : []
 ]);
+const inputColumn=closedLoop?(profile.endsWith('level')?15:3):({SG_qs:3,SG_level:2,SG_tem:13})[profile];
+const eventTime=data.findIndex(row=>Math.abs(row[inputColumn]-data[0][inputColumn])>1e-5);
 const original=new DOMParser().parseFromString(html,'text/html');
 function move(selector,parent,id) {
   const node=original.querySelector(selector);
@@ -70,14 +100,18 @@ if(playback){
   fields.hidden=true;
   fields.append(...panel.childNodes);
   panel.append(fields);
-  const peak=data.reduce((best,row,i)=>row[1]>data[best][1]?i:best,0);
-  const stages=[[0,'初始工况'],[52,'蒸汽流量阶跃'],[peak,'指示水位峰值'],[data.length-1,'实验结束']];
+  const peak=data.reduce((best,row,i)=>Math.abs(row[1]-data[0][1])>Math.abs(data[best][1]-data[0][1])?i:best,0);
+  const stages=[[0,'初始工况'],[eventTime,scenario]];
+  if(peak>eventTime && peak<data.length-1)stages.push([peak,'水位偏移最大']);
+  else stages.push([Math.round((eventTime+data.length-1)/2),'响应中段']);
+  stages.push([data.length-1,'实验结束']);
   panel.insertAdjacentHTML('beforeend',`
     <div class="bar"><h2>实验关键时刻</h2><span id="stageTime"></span></div>
     <div class="stages">${stages.map(([t,name])=>`<button data-time="${t}"><b>${t} s</b>${name}<span>跳转 →</span></button>`).join('')}</div>
     <div class="state-row">相对初始水位变化<b id="levelChange"></b></div>
     <div class="state-row">相对初始压力变化<b id="pressureChange"></b></div>
-    <p class="control-note">第 52 秒，蒸汽流量从 250.0 升至 255.2 kg/s，给水流量保持 250.0 kg/s。选择关键时刻查看对应的压力和水位。</p>`);
+    ${closedLoop?'<div class="state-row">水位设定值<b id="target"></b></div><div class="state-row">实际水位 − 设定值<b id="tracking"></b></div>':''}
+    <p class="control-note">第 ${eventTime} 秒起，${description}</p>`);
   panel.querySelectorAll('[data-time]').forEach(button=>{
     button.onclick=()=>window.sgDashboard.seek(Number(button.dataset.time));
   });
@@ -92,6 +126,7 @@ const signals=[
   ['蒸汽流量','kg/s',s=>s.inputs.q_s,1,'#40d9ae','M3 9h12a3 3 0 1 0-3-3M2 13h17a2 2 0 1 1-2 2M5 17h6a2 2 0 1 1-2 2'],
   ['换热功率','MW',s=>s.derived.heat_kw/1000,2,'#f6b55f','M13 2 4 14h7l-1 8 10-13h-8z']
 ];
+const chartSignals=[...signals,['设定值','m',s=>s.controls.setpoint,4,'#ffb867']];
 $('kpis').innerHTML=signals.map(([name,unit,,,color,path])=>`<article style="--accent:${color}"><label>${icon(path)}${name}</label><div><b>—</b> ${unit}</div><div class="spark"></div></article>`).join('');
 let selected='shell', page, sample, rows=[], position=0;
 const parts={
@@ -132,7 +167,7 @@ window.onhashchange=navigate;
 function plot(series,compact=false){
   const width=compact?180:480,height=compact?32:112,left=compact?0:65,right=width-(compact?0:14);
   const bottom=height-(compact?2:22),top=compact?3:10;
-  const values=series.flatMap(i=>rows.map(signals[i][2]));
+  const values=series.flatMap(i=>rows.map(chartSignals[i][2]));
   let lo=Math.min(...values),hi=Math.max(...values);
   const pad=Math.max((hi-lo)*.1,series.includes(2) ? .1 : .0001);
   lo-=pad;hi+=pad;
@@ -150,11 +185,11 @@ function plot(series,compact=false){
     }
   }
   for(const i of series){
-    const [,,get,,color]=signals[i];
+    const [,,get,,color]=chartSignals[i];
     const d=rows.map((r,j)=>(j?'L':'M')+x(j).toFixed(1)+' '+y(get(r)).toFixed(2)).join(' ');
     const id=(compact?'s':'g')+i;
     content+=`<defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".2"/><stop offset="1" stop-color="${color}" stop-opacity=".01"/></linearGradient></defs>
-      <path d="${d}V${bottom}H${left}Z" fill="url(#${id})"/><path d="${d}" stroke="${color}" stroke-width="1.9" vector-effect="non-scaling-stroke"/>
+      <path d="${d}V${bottom}H${left}Z" fill="${i===5?'none':'url(#'+id+')'}"/><path d="${d}" stroke="${color}" stroke-dasharray="${i===5?'5 4':'none'}" stroke-width="1.9" vector-effect="non-scaling-stroke"/>
       <circle cx="${x(rows.length-1)}" cy="${y(get(rows.at(-1)))}" r="3" fill="${color}"/>`;
   }
   return `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">${content}</svg>`;
@@ -166,17 +201,17 @@ function draw(){
     el.querySelector('b').textContent=signals[i][2](sample).toFixed(signals[i][3]);
     el.querySelector('.spark').innerHTML=plot([i],true);
   });
-  if(!$('trend').hidden)$('graphs').innerHTML=[[1],[0],[2,3]].map(ids=>`<div class="graph"><label>${ids.map(i=>`<span style="color:${signals[i][4]}">●</span> ${signals[i][0]}`).join('　')} <small>${signals[ids[0]][1]}</small></label>${plot(ids)}</div>`).join('');
+  const curves=[closedLoop?[1,5]:[1],[0],[2,3]];
+  if(!$('trend').hidden)$('graphs').innerHTML=curves.map(ids=>`<div class="graph"><label>${ids.map(i=>`<span style="color:${chartSignals[i][4]}">●</span> ${chartSignals[i][0]}`).join('　')} <small>${signals[ids[0]][1]}</small></label>${plot(ids)}</div>`).join('');
   if(page==='reports')document.querySelector('tbody').innerHTML=all.slice(0,position+1).reverse().map(s=>`<tr><td>${s.time}</td>${signals.map(([,,get,n])=>`<td>${get(s).toFixed(n)}</td>`).join('')}</tr>`).join('');
 }
 $('range').onchange=draw;
 let all=[];
-// SG_qs.make_model(.01), duration 250, step_time 150. Display starts at model t=99.
-const samples=data.map(([P,level,q_f,q_s,heat_kw,temperature,V_wt,V_sd,alpha_r,alpha_bar_v,circulation,V_wd,t_f,t_av,mixture_height],time)=>({
-  time,model_time:time+99,state:{P,V_wt,V_sd,alpha_r},inputs:{q_f,q_s,t_f,t_av},
-  controls:{mode:'baseline',q_f,q_s,t_f,t_av,setpoint:data[0][1]},
+const samples=data.map(([P,level,q_f,q_s,heat_kw,temperature,V_wt,V_sd,alpha_r,alpha_bar_v,circulation,V_wd,t_f,t_av,mixture_height,setpoint],time)=>({
+  time,model_time:time+offset,state:{P,V_wt,V_sd,alpha_r},inputs:{q_f,q_s,t_f,t_av},
+  controls:{mode:'baseline',q_f,q_s,t_f,t_av,setpoint:setpoint??data[0][1]},
   derived:{level,reference_level:data[0][1],delta_level:level-data[0][1],heat_kw,temperature,alpha_bar_v,circulation,V_wd,mixture_height},
-  provenance:{profile:'SG_qs',model:'SG_qs',duration:data.length-1,mode:'original_script_baseline'}
+  provenance:{profile,model:profile,duration:data.length-1,mode:'original_script_baseline'}
 }));
 window.sgDashboard={
   playback,samples,
@@ -187,7 +222,7 @@ window.sgDashboard={
     form.querySelector('button').textContent='连接实时模型';
   },
   request(path){
-    if(path==='session')return {session:'replay',snapshot:samples[112]};
+    if(path==='session')return {session:'replay',snapshot:samples[eventTime+60]};
     if(path==='step')return {snapshot:samples[position+1]};
     if(path==='reset')return {snapshot:samples[0]};
     throw new Error('请先连接实时模型');
@@ -205,11 +240,15 @@ window.sgDashboard={
   },
   render(s,history,index){
     sample=s;all=history;position=index;
-    $('subtitle').textContent=playback?'SG_qs  ·  蒸汽流量阶跃 +1%  ·  开环实验':s.provenance.profile+'  ·  '+(s.controls.mode==='manual'?'手动干预':'自动基准');
+    $('subtitle').textContent=playback?profile+' · '+family+' · '+scenario:s.provenance.profile+'  ·  '+(s.controls.mode==='manual'?'手动干预':'自动基准');
     $('elapsed').textContent=s.time+' / '+s.provenance.duration+' s';
-    $('event').textContent=playback?'52 s  蒸汽流量阶跃':'';
+    $('event').textContent=playback?eventTime+' s  '+scenario:'';
     if(playback){
-      $('baseline-info').textContent='SG_qs · 蒸汽阶跃实验回放 · 模型时间 '+s.model_time+' s';
+      $('baseline-info').textContent=profile+' · '+scenario+'回放 · 模型时间 '+s.model_time+' s';
+      if(closedLoop){
+        $('target').textContent=s.controls.setpoint.toFixed(4)+' m';
+        $('tracking').textContent=((s.derived.level-s.controls.setpoint)*1000).toFixed(2)+' mm';
+      }
       $('stageTime').textContent=s.time+' s';
       $('levelChange').textContent=(s.derived.delta_level*1000).toFixed(2)+' mm';
       $('pressureChange').textContent=((s.state.P-samples[0].state.P)*1000).toFixed(2)+' kPa';
@@ -224,10 +263,11 @@ window.sgDashboard={
     detail();draw();
   },
   download(){
-    const csv=['time_s,P_MPa,level_m,qf_kg_s,qs_kg_s,heat_MW',...samples.map(s=>[s.time,...signals.map(([,,get])=>get(s))].join(','))];
+    const columns=closedLoop?chartSignals:signals;
+    const csv=['time_s,P_MPa,level_m,qf_kg_s,qs_kg_s,heat_MW'+(closedLoop?',setpoint_m':''),...samples.map(s=>[s.time,...columns.map(([,,get])=>get(s))].join(','))];
     const link=document.createElement('a');
     link.href=URL.createObjectURL(new Blob([csv.join('\n')],{type:'text/csv'}));
-    link.download='SG_qs-replay.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+    link.download=profile+'-replay.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   }
 };
 navigate();

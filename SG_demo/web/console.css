@@ -37,7 +37,8 @@ time{font:14px Consolas,monospace;padding:0 10px;font-variant-numeric:tabular-nu
 #menu{display:none}
 .workspace{padding:20px 24px 24px;max-width:1920px;margin:auto}
 .heading,.bar,.state-row,.section-title{justify-content:space-between}
-.heading{margin-bottom:18px}
+.heading{margin-bottom:18px;flex-wrap:wrap}
+#experiment{color:var(--mint);border-color:#287b73;background:#103337;max-width:100%}
 h1{font-size:24px;letter-spacing:1px}
 h2,.section-title h1{font-size:16px;font-weight:600}
 p{color:var(--muted);line-height:1.8;font-size:13px}
