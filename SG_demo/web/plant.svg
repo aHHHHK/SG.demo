@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 364" fill="none">
+ <defs>
+  <linearGradient id="steel"><stop stop-color="#334f66"/><stop offset=".17" stop-color="#98b5c8"/><stop offset=".28" stop-color="#d2e2ea"/><stop offset=".52" stop-color="#7591a8"/><stop offset=".84" stop-color="#39546d"/><stop offset="1" stop-color="#7e9aae"/></linearGradient>
+  <linearGradient id="tank"><stop stop-color="#102b3d"/><stop offset=".48" stop-color="#275168"/><stop offset="1" stop-color="#0c2438"/></linearGradient>
+  <linearGradient id="water" x2="0" y2="1"><stop stop-color="#24b6ef" stop-opacity=".52"/><stop offset="1" stop-color="#166697" stop-opacity=".22"/></linearGradient>
+  <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" stroke="#587796" stroke-opacity=".15"/></pattern>
+  <pattern id="bubbles" width="26" height="31" patternUnits="userSpaceOnUse"><circle cx="6" cy="11" r="2" stroke="#8ff6ec"/><circle cx="20" cy="24" r="1.4" fill="#9af7f7"/></pattern>
+  <g id="valve" stroke="currentColor" stroke-width="2"><path d="M-13-9 13 9V-9L-13 9Z" fill="#152838"/><path d="M0 0V-17m-7 0H7"/></g>
+  <g id="pump"><circle r="21" fill="url(#tank)" stroke="currentColor" stroke-width="2"/><path d="M-9-12 13 0-9 12Z" fill="currentColor"/><path d="M-10 19-16 26H16L10 19" stroke="currentColor"/></g>
+  <path id="feed" d="M18 120H295V146H329"/>
+  <path id="steam" d="M360 47V23H580V98H701"/>
+  <path id="hot" d="M19 262H222V307H334V265"/>
+  <path id="cold" d="M386 265V307H503V260H700"/>
+ </defs>
+ <rect width="720" height="364" fill="url(#grid)"/>
+ <g stroke-width="6" stroke-linejoin="round">
+  <use href="#feed" stroke="#288bd9"/><use href="#steam" stroke="#1fb69e"/>
+  <use href="#hot" stroke="#df8a42"/><use href="#cold" stroke="#b97140"/>
+ </g>
+ <g class="motion" stroke-width="2" stroke-dasharray="8 11" stroke="#fff" opacity=".72">
+  <use href="#feed"/><use href="#steam"/><use href="#hot"/><use href="#cold"/>
+ </g>
+ <g color="#67baff"><use href="#pump" x="101" y="120"/><use href="#valve" x="210" y="120"/></g>
+ <use href="#valve" x="580" y="62" color="#4fe3bf" transform="rotate(90 580 62)"/>
+ <use href="#pump" x="118" y="262" color="#ffb064"/>
+ <g stroke="url(#steel)" stroke-width="8"><path d="M360 30V49M335 282V300M385 282V300"/></g>
+ <path d="M289 72Q289 39 360 39T431 72V129L414 159V263Q414 290 360 290T306 263V159L289 129Z" fill="url(#steel)" stroke="#aec9d9"/>
+ <path d="M300 76Q300 49 360 49T420 76V125L404 157V261Q404 280 360 280T316 261V157L300 125Z" fill="url(#tank)"/>
+ <path d="M301 112H419V125L404 157V252H316V157L301 125Z" fill="url(#water)"/>
+ <path d="M301 112Q318 106 338 112T380 112T419 112" stroke="#67ceff" stroke-width="2"/>
+ <path d="M320 125H400V240H320Z" fill="url(#bubbles)" opacity=".55"/>
+ <g stroke="#ffb167" stroke-width="3.5">
+  <path d="M325 254V181a35 35 0 0 1 70 0V254M332 254V182a28 28 0 0 1 56 0V254M339 254V183a21 21 0 0 1 42 0V254M346 254V185a14 14 0 0 1 28 0V254M353 254V186a7 7 0 0 1 14 0V254"/>
+ </g>
+ <g fill="url(#steel)"><rect x="285" y="73" width="150" height="6" rx="2"/><rect x="285" y="128" width="150" height="6" rx="2"/><rect x="300" y="249" width="120" height="9" rx="2"/><rect x="300" y="263" width="120" height="5" rx="2"/><path d="M317 84H404V90H317ZM323 92H342L338 106H327ZM351 92H369L365 106H355ZM378 92H397L392 106H382Z"/></g>
+ <g stroke="#54e4d1" stroke-width="2"><path d="M343 70V55m-5 5 5-5 5 5m28 10V55m-5 5 5-5 5 5"/></g>
+ <g font-family="Microsoft YaHei, sans-serif" font-size="13" fill="#a2b7ca">
+  <g data-part="feed"><text x="28" y="47">二次侧给水</text><text id="feedVal" x="28" y="72" fill="#67baff" font-size="18"/><text x="80" y="168">给水泵</text><text x="184" y="151">给水调节阀</text></g>
+  <g data-part="steam"><text x="479" y="132">饱和蒸汽出口</text><text id="steamVal" x="479" y="156" fill="#46debf" font-size="18"/><text x="605" y="67">主蒸汽阀</text></g>
+  <g data-part="tube"><text x="28" y="208">一次侧平均温度</text><text x="28" y="232" fill="#ffb46b" font-size="18" id="tempVal"/><text x="95" y="309">主循环泵</text><text x="542" y="290">一次侧回流 →</text></g>
+  <g data-part="shell"><path d="M396 204H458L474 188H527" stroke="#779eb7"/><circle cx="396" cy="204" r="3" fill="#a5d6eb"/><text x="479" y="209">U 形管束换热</text><text x="479" y="232" fill="#ffb46b" font-size="18" id="heatVal"/><text x="360" y="343" text-anchor="middle" fill="#dcecf5" font-size="15">蒸汽发生器</text></g>
+ </g>
+</svg>

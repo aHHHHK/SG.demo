@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 
 const $ = id => document.getElementById(id);
+const dashboard = window.sgDashboard;
 // The endpoint is public configuration; the access code stays in this tab only.
 let apiOrigin = localStorage.getItem('sg-api-origin') || '';
 let accessToken = sessionStorage.getItem('sg-access-token') || '';
@@ -9,7 +10,8 @@ connection.style.cssText = 'padding:12px;display:flex;flex-wrap:wrap;gap:8px;ali
 connection.innerHTML = '<label>后端地址 <input name="endpoint" type="url" placeholder="https://xxx.trycloudflare.com" aria-label="后端 HTTPS 地址"></label><label>访问码 <input name="token" type="password" autocomplete="off" aria-label="后端访问码"></label><button type="submit">保存并连接</button><span>本机运行可留空；访问码仅保存在当前标签页</span>';
 connection.elements.endpoint.value = apiOrigin;
 connection.elements.token.value = accessToken;
-document.body.prepend(connection);
+if (dashboard) dashboard.connect(connection);
+else document.body.prepend(connection);
 connection.onsubmit = event => {
   event.preventDefault();
   const endpoint = connection.elements.endpoint.value.trim();
@@ -21,13 +23,15 @@ connection.onsubmit = event => {
     localStorage.setItem('sg-api-origin', url.origin);
   } else localStorage.removeItem('sg-api-origin');
   sessionStorage.setItem('sg-access-token', connection.elements.token.value.trim());
-  location.reload();
+  if (dashboard) location.search='?live';
+  else location.reload();
 };
 let session, current, history = [], running = false, busy = false, replaying = false;
 let nextTick = 0;
 const controls = ['q_f','q_s','t_f','t_av'];
 function showError(message) { $('error').hidden = !message; $('error').textContent = message; }
 async function api(path, data = {}) {
+  if (dashboard?.playback) return dashboard.request(path);
   const headers = {'Content-Type':'application/json'};
   if (accessToken) headers.Authorization = 'Bearer ' + accessToken;
   const response = await fetch(apiOrigin + '/api/' + path, {method:'POST', headers, body:JSON.stringify({session, ...data})});
@@ -53,13 +57,23 @@ function updateOutputs() {
 document.querySelectorAll('input,select').forEach(el => el.addEventListener('input', updateOutputs));
 updateOutputs();
 function setRunning(value) {
+  if (dashboard?.playback && value && current.time >= current.provenance.duration) dashboard.seek(0);
   running = value;
   $('run').textContent = running ? 'Ⅱ 暂停仿真' : '▶ 开始仿真';
   $('step').disabled = running || busy;
   $('replay').disabled = running || history.length < 2;
   $('status').textContent = running ? '● 仿真运行中' : '● 模型已连接 · 已暂停';
   if (running) { replaying = false; renderSnapshot(current); nextTick = performance.now(); }
+  dashboard?.sync(running);
 }
+if (dashboard?.playback) dashboard.seek = index => {
+  if (running) setRunning(false);
+  current=dashboard.samples[index];
+  history=dashboard.samples.slice(0,index+1);
+  replaying=false;
+  renderSnapshot(current);
+  dashboard.sync(false);
+};
 async function step() {
   if (busy || !session || replaying) return;
   busy = true; $('step').disabled = true; $('reset').disabled = true;
@@ -70,10 +84,10 @@ async function step() {
     if (history.length > 12000) history.shift();
     $('replay').max = history.length-1; $('replay').value = history.length-1;
     renderSnapshot(current); showError('');
-    $('compute').textContent = `Ipopt · ${(performance.now()-start).toFixed(0)} ms / 步`;
+    if (!dashboard?.playback) $('compute').textContent = `Ipopt · ${(performance.now()-start).toFixed(0)} ms / 步`;
     if(current.time >= current.provenance.duration) { setRunning(false); $('status').textContent='● 原脚本实验已完成'; }
   } catch(error) { setRunning(false); showError('计算已停止，保留上一个有效状态。'+error.message); }
-  finally { busy = false; $('step').disabled = running; $('reset').disabled = false; $('replay').disabled = running || history.length < 2; }
+  finally { busy = false; $('step').disabled = running; $('reset').disabled = false; $('replay').disabled = running || history.length < 2; dashboard?.sync(running); }
 }
 $('run').onclick = () => setRunning(!running);
 $('step').onclick = () => { replaying = false; step(); };
@@ -87,7 +101,7 @@ $('reset').onclick = async () => {
     $('replay').max = 0; $('replay').value = 0; $('replay').disabled = true;
     updateOutputs(); renderSnapshot(current); showError('');
   } catch(error) { showError(error.message); }
-  finally { busy = false; $('reset').disabled = false; }
+  finally { busy = false; $('reset').disabled = false; dashboard?.sync(false); }
 };
 document.querySelectorAll('[data-scenario]').forEach(button => button.onclick = async () => {
   if(busy || !current) return;
@@ -117,6 +131,7 @@ $('replay').oninput = () => {
 $('live').onclick = () => { replaying = false; renderSnapshot(current); $('replay').value = history.length-1; setRunning(false); };
 $('export').onclick = () => {
   if (!history.length) return;
+  if (dashboard?.playback) return dashboard.download();
   const rows = [['profile','model','experiment_mode','variant','ratio','time_s','P_MPa','level_m','delta_level_m','V_wt_m3','V_sd_m3','alpha_r','alpha_bar_v','q_f_kg_s','q_s_kg_s','setpoint_m','t_f_C','t_av_C','mass_residual_kg_s','energy_residual_kW','nmpc_objective','nmpc_slack_m']];
   for (const s of history) rows.push([s.provenance.profile,s.provenance.model,s.provenance.mode,s.provenance.variant,s.provenance.ratio,s.time,s.state.P,s.derived.level,s.derived.delta_level,s.state.V_wt,s.state.V_sd,s.state.alpha_r,s.derived.alpha_bar_v,s.inputs.q_f,s.inputs.q_s,s.controls.setpoint,s.inputs.t_f,s.inputs.t_av,s.derived.mass_equation_residual,s.derived.energy_equation_residual,s.derived.objective,s.derived.slack]);
   const url = URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.join(',')).join('\n')],{type:'text/csv;charset=utf-8'}));
@@ -220,7 +235,7 @@ canvas.addEventListener('wheel',e=>{e.preventDefault();distance=Math.max(9,Math.
 $('home').onclick=()=>{azimuth=.65;elevation=.1;distance=14.8;cameraUpdate();};
 let cutaway=true;
 $('cutaway').onclick=()=>{cutaway=!cutaway;shell.geometry=cutaway?cutShellGeometry:fullShellGeometry;materials.shell.opacity=cutaway?.26:.65;$('cutaway').textContent='剖视 '+(cutaway?'ON':'OFF');$('cutaway').classList.toggle('active',cutaway);};
-function resize(){const rect=canvas.getBoundingClientRect();renderer.setSize(rect.width,rect.height,false);camera.aspect=rect.width/rect.height;camera.updateProjectionMatrix();if(current)drawCharts(replaying?Number($('replay').value):history.length-1);}
+function resize(){const rect=canvas.getBoundingClientRect();if(!rect.width || !rect.height)return;renderer.setSize(rect.width,rect.height,false);camera.aspect=rect.width/rect.height;camera.updateProjectionMatrix();if(current)drawCharts(replaying?Number($('replay').value):history.length-1);}
 new ResizeObserver(resize).observe($('viewport'));
 let displayed;
 function renderSnapshot(s,index=history.length-1){
@@ -239,13 +254,18 @@ function renderSnapshot(s,index=history.length-1){
   $('thermal').textContent=d.temperature.toFixed(1)+' °C / '+(d.heat_kw/1000).toFixed(2)+' MW';
   $('circulation').textContent=d.circulation.toFixed(2)+' kg/s';$('mixture').textContent=d.mixture_height.toFixed(3)+' m';
   $('baseline-info').textContent=`${s.provenance.profile}.py · ${s.provenance.model} · ${s.provenance.mode==='original_script_baseline'?'原脚本基准':'手动干预分支'} · ΔL=${d.delta_level.toFixed(5)} m · 网页 ${s.time}s / 模型 ${s.model_time}s`;
-  $('mass-residual').textContent=d.mass_equation_residual.toExponential(2);$('energy-residual').textContent=d.energy_equation_residual.toExponential(2);
+  if (!dashboard?.playback) {
+    $('mass-residual').textContent=d.mass_equation_residual.toExponential(2);
+    $('energy-residual').textContent=d.energy_equation_residual.toExponential(2);
+  }
   // Schematic occupancy scale only; not CAD and not the Level output.
   const height=Math.max(.02,Math.min(5.0,d.mixture_height*.5));water.scale.y=height;water.position.y=.25+height/2;surface.position.y=.25+height;
   materials.green.opacity=.1+.25*d.alpha_bar_v;
+  dashboard?.render(s,history,index);
   drawCharts(index);
 }
 function chart(id,rows,series){
+  if (dashboard) return;
   const el=$(id),rect=el.getBoundingClientRect(),ratio=Math.min(devicePixelRatio,2);el.width=rect.width*ratio;el.height=175*ratio;
   const ctx=el.getContext('2d');ctx.scale(ratio,ratio);const w=rect.width,h=175,p={l:49,r:12,t:12,b:27};
   if(!rows.length)return;
@@ -271,13 +291,20 @@ function animate(now){
     const flowScale=displayed.derived.circulation/214;
     arrows.forEach(a=>{a.visible=$('flows').checked;const data=a.userData;let f=(data.phase+visualTime*.13*flowScale)%1;if(data.outer)f=1-f;const r=data.outer?1.04:.55;a.position.set(Math.cos(data.theta)*r,.4+f*4.1,Math.sin(data.theta)*r);});
   }
-  renderer.render(scene,camera);
+  if (!dashboard || canvas.clientWidth) renderer.render(scene,camera);
   if(running&&!busy&&now>=nextTick){nextTick=now+1000/Number($('speed').value);step();}
 }
 requestAnimationFrame(animate);
 try {
-  const result=await api('session');session=result.session;current=result.snapshot;history=[current];renderSnapshot(current);
+  const result=await api('session');session=result.session;current=result.snapshot;history=[current];
+  if (dashboard?.playback) {
+    history=dashboard.samples.slice(0,current.time+1);
+    $('replay').max=current.time;
+    $('replay').value=current.time;
+  }
+  renderSnapshot(current);
   $('profile').value=current.provenance.profile;
   controls.forEach(id=>$(id).value=current.controls[id]); updateOutputs();
   $('run').disabled=false;$('step').disabled=false;$('reset').disabled=false;setRunning(false);
+  dashboard?.sync(false);
 } catch(error){$('status').textContent='● 模型连接失败';showError('无法连接 Python 模型：'+error.message);}
