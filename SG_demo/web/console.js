@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
-const playback = !new URLSearchParams(location.search).has('live');
+const local = ['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+const playback = !local || !new URLSearchParams(location.search).has('live');
 const pages = {
   overview: ['总览驾驶室','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z','process trend'],
   flow: ['工艺流程仿真','M3 4h7v6H3zM14 14h7v6h-7zM10 7h7v7M7 10v7h7','process detail'],
@@ -13,16 +14,21 @@ for (const [id,[name,path]] of Object.entries(pages)) {
   if (id==='overview'||id==='analysis') $('nav').insertAdjacentHTML('beforeend',`<small>${id==='overview'?'仿真工作区':'数据与分析'}</small>`);
   $('nav').insertAdjacentHTML('beforeend',`<a href="#${id}">${icon(path)}${name}</a>`);
 }
-$('settings').insertAdjacentHTML('afterbegin',icon('M9 3H4v5m11-5h5v5M4 16v5h5m11-5v5h-5M8 12h8m-4-4v8'));
 $('expand').innerHTML=icon('M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5');
 $('expand').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
 $('menu').onclick=()=>document.body.classList.toggle('open');
 $('nav').onclick=()=>document.body.classList.remove('open');
-$('settings').onclick=()=>$('dialog').showModal();
-$('close').onclick=()=>$('dialog').close();
-$('offline').onclick=()=>location.search='';
+if (playback) {
+  document.querySelector('.bottom').remove();
+  $('dialog').remove();
+  document.querySelector('a[href="#control"]').lastChild.textContent='实验回放';
+  pages.control[0]='实验回放';
+} else {
+  $('settings').onclick=()=>$('dialog').showModal();
+  $('close').onclick=()=>$('dialog').close();
+  $('offline').onclick=()=>location.search='';
+}
 $('source').textContent=playback?'实验回放':'在线计算';
-$('source').onclick=$('settings').onclick;
 const tick=()=>document.querySelector('time').textContent=new Date().toLocaleTimeString('zh-CN',{hour12:false});
 tick();
 setInterval(tick,1000);
@@ -59,10 +65,22 @@ notes[0].textContent='选择工况后点击“加载 / 重置”。PID 蒸汽扰
 notes[1].textContent='阶跃仅用于开环实验。点击立即施加所选扰动并推进 1 秒。恢复初始值会清空本次历史。';
 $('part-description').textContent='拖动旋转，滚轮缩放。点击管束、上升通道或蒸汽出口可查看对应的传热与流动机理。';
 if(playback){
-  $('controls').insertAdjacentHTML('afterbegin','<div class="notice">当前为实验回放，连接模型后可切换工况并施加扰动。<button id="unlock">连接模型</button></div>');
-  $('unlock').onclick=$('settings').onclick;
-  $('controls').querySelectorAll('input,select,[data-scenario]').forEach(el=>el.disabled=true);
-  $('controls').querySelector('.scenarios').inert=true;
+  const panel=$('controls');
+  const fields=document.createElement('div');
+  fields.hidden=true;
+  fields.append(...panel.childNodes);
+  panel.append(fields);
+  const peak=data.reduce((best,row,i)=>row[1]>data[best][1]?i:best,0);
+  const stages=[[0,'初始工况'],[52,'蒸汽流量阶跃'],[peak,'指示水位峰值'],[data.length-1,'实验结束']];
+  panel.insertAdjacentHTML('beforeend',`
+    <div class="bar"><h2>实验关键时刻</h2><span id="stageTime"></span></div>
+    <div class="stages">${stages.map(([t,name])=>`<button data-time="${t}"><b>${t} s</b>${name}<span>跳转 →</span></button>`).join('')}</div>
+    <div class="state-row">相对初始水位变化<b id="levelChange"></b></div>
+    <div class="state-row">相对初始压力变化<b id="pressureChange"></b></div>
+    <p class="control-note">第 52 秒，蒸汽流量从 250.0 升至 255.2 kg/s，给水流量保持 250.0 kg/s。选择关键时刻查看对应的压力和水位。</p>`);
+  panel.querySelectorAll('[data-time]').forEach(button=>{
+    button.onclick=()=>window.sgDashboard.seek(Number(button.dataset.time));
+  });
   $('live').textContent='跳到末尾';
   $('compute').textContent='1 s / 帧';
   document.querySelector('.diagnostics').hidden=true;
@@ -163,6 +181,7 @@ const samples=data.map(([P,level,q_f,q_s,heat_kw,temperature,V_wt,V_sd,alpha_r,a
 window.sgDashboard={
   playback,samples,
   connect(form){
+    if(playback)return;
     form.removeAttribute('style');
     $('connection').append(form);
     form.querySelector('button').textContent='连接实时模型';
@@ -183,14 +202,21 @@ window.sgDashboard={
     $('replay').disabled=running;
     $('step').disabled=running||position===samples.length-1;
     $('live').disabled=running;
-    $('controls').querySelectorAll('input,select,[data-scenario]').forEach(el=>el.disabled=true);
   },
   render(s,history,index){
     sample=s;all=history;position=index;
     $('subtitle').textContent=playback?'SG_qs  ·  蒸汽流量阶跃 +1%  ·  开环实验':s.provenance.profile+'  ·  '+(s.controls.mode==='manual'?'手动干预':'自动基准');
     $('elapsed').textContent=s.time+' / '+s.provenance.duration+' s';
     $('event').textContent=playback?'52 s  蒸汽流量阶跃':'';
-    if(playback)$('baseline-info').textContent='SG_qs · 蒸汽阶跃实验回放 · 模型时间 '+s.model_time+' s';
+    if(playback){
+      $('baseline-info').textContent='SG_qs · 蒸汽阶跃实验回放 · 模型时间 '+s.model_time+' s';
+      $('stageTime').textContent=s.time+' s';
+      $('levelChange').textContent=(s.derived.delta_level*1000).toFixed(2)+' mm';
+      $('pressureChange').textContent=((s.state.P-samples[0].state.P)*1000).toFixed(2)+' kPa';
+      document.querySelectorAll('[data-time]').forEach(button=>{
+        button.classList.toggle('chosen',Number(button.dataset.time)===s.time);
+      });
+    }
     $('feedVal').textContent=s.inputs.q_f.toFixed(1)+' kg/s';
     $('steamVal').textContent=s.inputs.q_s.toFixed(1)+' kg/s';
     $('tempVal').textContent=s.inputs.t_av.toFixed(2)+' °C';
