@@ -13,20 +13,43 @@
     <div class="bottom"><button id="settings">连接设置</button><a href="./workbench.html">原版工作台 ↗</a></div>
   </aside>
   <main>
-    <header><button id="menu" aria-label="打开或收起菜单">☰</button><span>蒸汽发生器</span><i> / </i><strong id="crumb"></strong><div class="spacer"></div><span id="source"></span><time></time><button id="expand" title="全屏显示" aria-label="全屏显示"></button></header>
+    <header>
+      <button id="menu" aria-label="打开或收起菜单">☰</button>
+      <div id="transportSlot"></div>
+      <div class="spacer"></div>
+      <span id="source"></span><time></time>
+      <button id="expand" title="全屏显示" aria-label="全屏显示"></button>
+    </header>
     <div class="workspace">
-      <div class="heading"><div><h1 id="title"></h1><p id="subtitle"></p></div><div id="transportSlot"></div></div>
       <div id="alerts"></div>
       <section id="kpis"></section>
       <div id="layout">
         <section id="process" class="panel">
-          <div class="bar"><h2>工艺流程</h2><button data-go="flow">查看详情 ↗</button></div>
+          <div class="bar"><h2>工艺流程</h2><button data-go="flow">查看详情 ↗</button>
+            <div id="schemeTabs" role="group" aria-label="流程视图">
+              <button data-view="plant">热工流程</button><button data-view="loop">水位控制</button>
+            </div>
+          </div>
           <div id="diagram"></div>
+          <div id="scheme"></div>
+          <div id="schemeFooter"><div id="lineKey"></div><span id="nodeInfo"></span></div>
           <div class="key"><span>一次侧热流</span><span>二次侧给水</span><span>饱和蒸汽</span></div>
         </section>
         <section id="trend" class="panel">
           <div class="bar"><h2>参数趋势</h2><select id="range" aria-label="趋势时间范围"><option value="1520">全部时段</option><option value="60">最近 60 s</option><option value="30">最近 30 s</option></select></div>
           <div id="graphs"></div>
+        </section>
+        <section class="panel" id="keyStates" hidden>
+          <div class="bar">
+            <div><h2 id="stateHeading">关键状态参数</h2><p>当前采样点与实验初始工况对比</p></div>
+            <span id="stateTime"></span>
+          </div>
+          <div class="state-scroll">
+            <table aria-labelledby="stateHeading">
+              <thead><tr><th>状态参数</th><th>模型变量</th><th>当前值</th><th>初始值</th><th>变化量</th><th>单位</th><th>所属环节</th></tr></thead>
+              <tbody id="stateRows"></tbody>
+            </table>
+          </div>
         </section>
         <section class="panel" id="detail"><div class="bar"><h2 id="detailTitle"></h2></div><div id="readings"></div><p id="explain"></p></section>
         <section class="panel" id="records"><div class="bar"><h2>实验记录</h2><div id="download"></div></div><div class="tablewrap"><table><thead><tr><th>时间 / s</th><th>压力 / MPa</th><th>水位 / m</th><th>给水 / kg·s⁻¹</th><th>蒸汽 / kg·s⁻¹</th><th>换热 / MW</th></tr></thead><tbody></tbody></table></div></section>

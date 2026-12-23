@@ -59,7 +59,7 @@ updateOutputs();
 function setRunning(value) {
   if (dashboard?.playback && value && current.time >= current.provenance.duration) dashboard.seek(0);
   running = value;
-  $('run').textContent = running ? 'Ⅱ 暂停仿真' : '▶ 开始仿真';
+  if (!dashboard) $('run').textContent = running ? 'Ⅱ 暂停仿真' : '▶ 开始仿真';
   $('step').disabled = running || busy;
   $('replay').disabled = running || history.length < 2;
   $('status').textContent = running ? '● 仿真运行中' : '● 模型已连接 · 已暂停';
@@ -146,7 +146,7 @@ catch(error) { showError('浏览器无法创建 WebGL 三维视图；请开启�
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(36,1,0.1,100);
+const camera = dashboard ? new THREE.OrthographicCamera(-8,8,5,-5,.1,100) : new THREE.PerspectiveCamera(36,1,0.1,100);
 scene.add(new THREE.HemisphereLight(0xd8f2ff,0x1e293a,2.5));
 const key = new THREE.DirectionalLight(0xc2e6ff,3); key.position.set(4,8,6); scene.add(key);
 const warm = new THREE.DirectionalLight(0xffb974,1.5); warm.position.set(-4,2,-4); scene.add(warm);
@@ -218,11 +218,72 @@ for(let i=0;i<18;i++){
   const arrow=new THREE.Mesh(new THREE.ConeGeometry(.055,.18,7),new THREE.MeshBasicMaterial({color:outer?0x50a9e5:0x4be4c5,transparent:true,opacity:.8}));
   arrow.userData={outer,theta,phase:(i%9)/9}; if(outer) arrow.rotation.z=Math.PI;assembly.add(arrow);arrows.push(arrow);
 }
-let azimuth=.65,elevation=.1,distance=14.8,drag=null,moved=0;
-function cameraUpdate(){camera.position.set(distance*Math.sin(azimuth)*Math.cos(elevation),3+distance*Math.sin(elevation),distance*Math.cos(azimuth)*Math.cos(elevation));camera.lookAt(0,3,0);}
+const drawPlant = dashboard && (await import('./plant.js')).buildPlant({mesh,materials,info,viewport:$('viewport')});
+const angles={home:dashboard?[.55,40*Math.PI/180]:[.65,.1],front:[0,0],side:[Math.PI/2,0],top:[0,Math.PI/2]};
+let [azimuth,elevation]=angles.home;
+let distance=14.8,drag=null,moved=0,rotating=false,values=false;
+const presets=document.querySelectorAll('[data-angle]');
+function cameraUpdate(){
+  const center=dashboard?3.36:3;
+  camera.position.set(distance*Math.sin(azimuth)*Math.cos(elevation),center+distance*Math.sin(elevation),distance*Math.cos(azimuth)*Math.cos(elevation));
+  // At the pole, the viewing direction alone cannot define the screen orientation.
+  camera.up.set(-Math.sin(azimuth)*Math.sin(elevation),Math.cos(elevation),-Math.cos(azimuth)*Math.sin(elevation));
+  camera.lookAt(0,center,0);
+  if(dashboard){
+    const halfHeight=Math.max(5.55+2.3*Math.sin(elevation)**2,7.85/camera.aspect);
+    camera.top=halfHeight;
+    camera.bottom=-halfHeight;
+    camera.right=halfHeight*camera.aspect;
+    camera.left=-camera.right;
+    camera.updateProjectionMatrix();
+  }
+}
+function rotation(on){
+  rotating=on;
+  if(!dashboard)return;
+  $('rotateScene').textContent=on?'停止旋转':'开始旋转';
+  $('rotateScene').setAttribute('aria-pressed',on);
+}
+function selectAngle(angle){
+  presets.forEach(button=>button.setAttribute('aria-pressed',button.dataset.angle===angle));
+}
+function view(angle){
+  selectAngle(angle);
+  [azimuth,elevation]=angles[angle];
+  distance=14.8;
+  camera.zoom=1;
+  cameraUpdate();
+}
+if(dashboard){
+  rotation(true);
+  $('rotateScene').onclick=()=>rotation(!rotating);
+  $('flows').checked=true;
+  $('flows').onclick=()=>{
+    $('flows').checked=!$('flows').checked;
+    $('flows').setAttribute('aria-pressed',$('flows').checked);
+  };
+  $('sceneValues').onclick=()=>{
+    values=!values;
+    $('sceneValues').setAttribute('aria-pressed',values);
+  };
+  presets.forEach(button=>button.onclick=()=>view(button.dataset.angle));
+}
 cameraUpdate();
 canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};moved=0;canvas.setPointerCapture(e.pointerId);});
-canvas.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;moved+=Math.abs(dx)+Math.abs(dy);azimuth-=dx*.007;elevation=Math.max(-.45,Math.min(.65,elevation+dy*.004));drag={x:e.clientX,y:e.clientY};cameraUpdate();});
+canvas.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  moved+=Math.abs(dx)+Math.abs(dy);
+  if(moved>5){
+    if(rotating)rotation(false);
+    selectAngle(null);
+  }
+  azimuth-=dx*.007;
+  elevation=Math.max(-.45,Math.min(Math.PI/2,elevation+dy*.004));
+  drag={x:e.clientX,y:e.clientY};
+  cameraUpdate();
+});
+canvas.addEventListener('pointercancel',()=>{drag=null;});
 canvas.addEventListener('pointerup',e=>{
   drag=null;if(moved>5)return;
   const rect=canvas.getBoundingClientRect();const ray=new THREE.Raycaster();
@@ -231,11 +292,16 @@ canvas.addEventListener('pointerup',e=>{
   const hit=hits[0] || ray.intersectObject(shell)[0];
   if(hit){const [title,description]=info[hit.object.userData.part];$('part-title').textContent=title;$('part-description').textContent=description;}
 });
-canvas.addEventListener('wheel',e=>{e.preventDefault();distance=Math.max(9,Math.min(24,distance+e.deltaY*.012));cameraUpdate();},{passive:false});
-$('home').onclick=()=>{azimuth=.65;elevation=.1;distance=14.8;cameraUpdate();};
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  if(dashboard)camera.zoom=Math.max(.55,Math.min(5,camera.zoom*Math.exp(-e.deltaY*.001)));
+  else distance=Math.max(9,Math.min(24,distance+e.deltaY*.012));
+  cameraUpdate();
+},{passive:false});
+$('home').onclick=()=>view('home');
 let cutaway=true;
 $('cutaway').onclick=()=>{cutaway=!cutaway;shell.geometry=cutaway?cutShellGeometry:fullShellGeometry;materials.shell.opacity=cutaway?.26:.65;$('cutaway').textContent='剖视 '+(cutaway?'ON':'OFF');$('cutaway').classList.toggle('active',cutaway);};
-function resize(){const rect=canvas.getBoundingClientRect();if(!rect.width || !rect.height)return;renderer.setSize(rect.width,rect.height,false);camera.aspect=rect.width/rect.height;camera.updateProjectionMatrix();if(current)drawCharts(replaying?Number($('replay').value):history.length-1);}
+function resize(){const rect=canvas.getBoundingClientRect();if(!rect.width || !rect.height)return;renderer.setSize(rect.width,rect.height,false);camera.aspect=rect.width/rect.height;cameraUpdate();camera.updateProjectionMatrix();if(current)drawCharts(replaying?Number($('replay').value):history.length-1);}
 new ResizeObserver(resize).observe($('viewport'));
 let displayed;
 function renderSnapshot(s,index=history.length-1){
@@ -291,7 +357,14 @@ function animate(now){
     const flowScale=displayed.derived.circulation/214;
     arrows.forEach(a=>{a.visible=$('flows').checked;const data=a.userData;let f=(data.phase+visualTime*.13*flowScale)%1;if(data.outer)f=1-f;const r=data.outer?1.04:.55;a.position.set(Math.cos(data.theta)*r,.4+f*4.1,Math.sin(data.theta)*r);});
   }
-  if (!dashboard || canvas.clientWidth) renderer.render(scene,camera);
+  if (!dashboard || canvas.clientWidth) {
+    if(rotating){
+      azimuth+=elapsed*.24;
+      cameraUpdate();
+    }
+    renderer.render(scene,camera);
+    if(drawPlant)drawPlant(camera,now/1000,$('flows').checked,displayed,values);
+  }
   if(running&&!busy&&now>=nextTick){nextTick=now+1000/Number($('speed').value);step();}
 }
 requestAnimationFrame(animate);
